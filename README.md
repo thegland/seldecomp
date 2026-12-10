@@ -19,11 +19,11 @@ Note that in addition to the main Stata program, a (less extensively tested) imp
 
 ### How to Install
 ```
-net install seldecomp, from(https://raw.githubusercontent.com/thegland/seldecomp/main/) replace
+ssc install seldecomp
 ```
 or
 ```
-ssc install seldecomp
+net install seldecomp, from(https://raw.githubusercontent.com/thegland/seldecomp/main/) replace
 ```
 Note: _seldecomp_ requires Stata version 16.1 or later.
 
