@@ -431,7 +431,7 @@ DOI: {browse "https://doi.org/10.1111/1475-6773.13164":10.1111/1475-6773.13164}
 {title:Authorship}
 
 {pstd}
-Tom Selden & Thomas A. Hegland (thomas.selden@ahrq.hhs.gov, thomas.hegland@ahrq.hhs.gov)
+Thomas A. Hegland (thomas.hegland@ahrq.hhs.gov)
 
 {pstd}
 Source code: {browse "https://github.com/thegland/seldecomp"}
@@ -439,8 +439,9 @@ Source code: {browse "https://github.com/thegland/seldecomp"}
 {pstd}
 Suggested citation:{p_end}
 {pmore}
-Selden, Thomas and Thomas A. Hegland (2026). "seldecomp: Stata module to compute raking (reweighting)
-decompositions of group differences in means." Statistical Software Components, Boston College Department of Economics.
+Hegland, Thomas A. “SELDECOMP: Stata module to estimate raking-based reweighting
+decomposition of group differences in means.” Statistical Software Components S460088,
+Boston College Department of Economics, Dec 2026.
 
 {pstd}
 Please also cite Pylypchuk and Selden (2008) for the method.
