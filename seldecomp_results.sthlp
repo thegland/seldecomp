@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 1.0.0  18nov2026}{...}
+{* *! version 1.1.0  12dec2026}{...}
 {vieweralsosee "seldecomp" "help seldecomp"}{...}
 {cmd:help seldecomp_results}{right:{browse "https://github.com/thegland/seldecomp"}}
 {hline}

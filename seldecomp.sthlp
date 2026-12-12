@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 1.0.0  18nov2026}{...}
+{* *! version 1.1.0  12dec2026}{...}
 {vieweralsosee "oaxaca" "help oaxaca"}{...}
 {vieweralsosee "fairlie" "help fairlie"}{...}
 {vieweralsosee "[R] bootstrap" "help bootstrap"}{...}

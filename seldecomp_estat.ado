@@ -1,4 +1,4 @@
-*! version 1.0.0  18nov2026
+*! version 1.1.0  12dec2026
 *! seldecomp_estat: the estat subcommands after seldecomp (e(estat_cmd)); estat bootstrap
 *! displays the results of seldecomp's bayesboot() in the layout of Stata's estat bootstrap
 

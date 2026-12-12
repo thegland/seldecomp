@@ -1,4 +1,4 @@
-*! version 1.0.0  18nov2026
+*! version 1.1.0  12dec2026
 *! seldecomp: raking (reweighting) decomposition of differences in means between two groups
 *! Method: Pylypchuk and Selden (2008), Journal of Health Economics 27: 1109-1128
 *! Raking: seldecomp's own Mata raking (iterative proportional fitting), trimming included

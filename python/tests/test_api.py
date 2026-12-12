@@ -96,7 +96,7 @@ def test_saving_writes_csv():
 
 
 def test_version():
-    assert sd.__version__ == "1.0.0"
+    assert sd.__version__ == "1.1.0"
 
 
 def test_generate_adds_columns():
