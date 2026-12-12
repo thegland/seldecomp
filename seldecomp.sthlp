@@ -136,7 +136,7 @@ including {cmd:estat bootstrap}, {cmd:esttab}, and the use of
 {phang}
 {opt insup:port} - drop focal group observations with raking variable levels not represented in the reference group. These 
 observations should normally get raked to a weight of 0. Specifying this option ensures they are dropped from initial mean
- calculations as well.
+ calculations as well. With {opt chain}, the exclusion is specific to each pair.
 
 {phang}
 {opt chain} - allows specifying a categorical {it:groupvar} in {opt by()}. The lowest value is taken as the focal 
@@ -485,8 +485,9 @@ States government.  {p_end}
     weights{p_end}
 {synopt:{cmd:e(converged)}}1 if the raking of every stage converged and met
     its targets; 0 otherwise{p_end}
-{synopt:{cmd:e(targets_met)}}1 if every raking margin of every stage was met
-    within {cmd:ctrltolerance()}; 0 otherwise{p_end}
+{synopt:{cmd:e(targets_met)}}1 if all main stages met every target within
+    {cmd:ctrltolerance()}, 0 otherwise. This excludes the additional
+    {cmd:detail} and {cmd:reverse} stages, which {cmd:e(converged)} includes.{p_end}
 {synopt:{cmd:e(N_reps)}}number of completed bootstrap replicates{p_end}
 
 {synoptset 22 tabbed}{...}

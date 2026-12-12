@@ -76,7 +76,7 @@ The comments in each file describe its checks one by one.
 | `test_variants.do` | `individually`, with and without `fixothermargins`, and `insupport`, each against the runs it must reproduce. |
 | `test_detail.do` | `detail`: the terms of each block added one at a time, against runs with one block per term. |
 | `test_chain.do` | `chain`: each pair against the run on its two values, the totals, joint inference under `bayesboot()` and the prefixes, the tables and the plots. |
-| `test_bootstrap_cleanup.do` | Nothing left behind (variables, files, results, seeds) by an interrupted bootstrap or a refused `bayesboot()`, also under `chain`. |
+| `test_bootstrap_cleanup.do` | Interrupted and failed bootstraps, replacement of existing weights, invalid stubs, and `generate()` after a prefix failure. |
 | `test_single_level.do` | Trimming bounds and diagnostics when every raking variable keeps a single level. |
 | `test_edge_cases.do` | Edge cases: `focalgroup()` with nearly equal values of `by()`, the count of replicates in the svy warning, labels with SMCL in messages, an unwritable `saving()` file, Break inside the raking, and others. |
 | `display_cases.do` | The runs whose output `test_display.do` compares with `reference/transcripts/`. |
@@ -158,8 +158,10 @@ Expected each time: `--Break--` and `r(1);`, and then
 - no `bsbreak.dta` was written (`dir bsbreak*`), and `mata: mata describe` lists no
   `seldecomp_JK`.
 
-Break almost always lands inside the raking, where the time goes, and is then handled as
-above. If it lands between two replicates or deletions (while the weights are drawn), the
-command stops at once, with the same results except that the replicate-weight variables
-created so far (`bw_1`, ...) and, in the jackknife, the Mata matrix `seldecomp_JK` are left
-behind; drop them by hand (`drop bw_*`, `mata: mata drop seldecomp_JK`).
+Stata removes temporary replicate weights even if Break lands between draws.
+To check replacement, repeat step 2 with existing `bw_1` and `bw_2` variables,
+record a new `datasignature` first, and use `generate(bw, replace)`. Both
+variables should retain their original values after Break.
+
+If Break lands between jackknife deletions, the Mata matrix `seldecomp_JK`
+can remain in memory. Remove it with `mata: mata drop seldecomp_JK`.

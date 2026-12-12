@@ -531,4 +531,21 @@ matrix A = e(accel)
 assert !missing(A[1, 1])
 restore
 
+* The four reference deletions leave three observations for four requested bins.
+* BCa must count the same failed deletions as a plain run with recut.
+preserve
+clear
+set obs 12
+gen byte g = _n > 8
+gen byte x = mod(_n, 4)
+gen double y = _n
+quietly seldecomp y c.x, by(g) contvars(x 4, refgroup recut) mincell(0) ///
+    bayesboot(reps(10) rseed(123) nodots bca)
+assert e(N_jkfail) == 4
+forvalues i = 9/12 {
+    capture seldecomp y c.x if _n != `i', by(g) contvars(x 4, refgroup recut) mincell(0)
+    assert _rc == 2001
+}
+restore
+
 di as txt _n "test_cutpoints.do: all checks passed"

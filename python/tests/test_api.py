@@ -147,3 +147,18 @@ def test_invalid_calls():
         assert ex.rc == 198
     else:
         raise AssertionError("by() given twice was accepted")
+
+
+def test_generate_replace_validates_all_suffixes():
+    df = common.load_data()
+    stub = "w" * 30
+    df[stub + "_1"] = 42
+    for chain in (False, True):
+        try:
+            sd.seldecomp(df, "y x2", by="g3" if chain else "group", chain=chain,
+                         bayesboot="reps(10) generate(%s, replace)" % stub)
+        except sd.SeldecompError as ex:
+            assert ex.rc == 198 and stub + "_10" in ex.message
+        else:
+            raise AssertionError("an invalid replicate variable name was accepted")
+        assert (df[stub + "_1"] == 42).all() and stub + "_2" not in df

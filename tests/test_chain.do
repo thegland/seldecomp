@@ -449,6 +449,31 @@ mata: st_matrix("AH", colsum(_t_d:^3) :/ (6 :* colsum(_t_d:^2):^1.5))
 mata: mata drop _t_J _t_d
 assert mreldif(AH, A) < `vtol'
 
+* Deleting cluster 13 removes the only x = 1 reference cluster in pair 2.
+* insupport must screen period 2 for that pair but keep it intact in pair 1.
+preserve
+clear
+set obs 36
+gen byte cl = ceil(_n / 2)
+gen byte period = 1 + (cl > 4) + (cl > 12)
+gen byte x = inlist(cl, 3, 4) | inrange(cl, 9, 13)
+gen double y = _n^2 + 100*x
+quietly seldecomp y x, by(period) chain insupport mincell(0) ///
+    bayesboot(reps(10) rseed(123) cluster(cl) bca nodots)
+matrix A = e(accel)
+assert e(N_jkfail) == 0
+matrix JK = J(18, colsof(A), .)
+forvalues u = 1/18 {
+    quietly seldecomp y x if cl != `u', by(period) chain insupport mincell(0)
+    matrix JK[`u', 1] = e(b)
+}
+assert JK[13, 3] != JK[13, 7]
+mata: _t_J = st_matrix("JK"); _t_d = mean(_t_J) :- _t_J
+mata: st_matrix("AH", colsum(_t_d:^3) :/ (6 :* colsum(_t_d:^2):^1.5))
+mata: mata drop _t_J _t_d
+assert mreldif(AH, A) < `vtol'
+restore
+
 * (c) saving(): a bootstrap dataset that bstat reads, with the pairs' and the total's columns
 tempfile bsf
 seldecomp y age sex ins [pw=wt], by(period) chain bayesboot(reps(`R') rseed(3) saving("`bsf'") nodots)

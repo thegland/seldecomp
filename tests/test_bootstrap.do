@@ -626,6 +626,27 @@ forvalues j = 1/14 {
 }
 restore
 
+* The only reference observation with x = 1 is row 9. Removing it under insupport
+* also removes all four focal observations with x = 1 before the baseline mean.
+preserve
+clear
+set obs 14
+gen byte g = _n > 8
+gen byte x = inrange(_n, 5, 9)
+gen double y = cond(!g, cond(x, 100, 3), cond(x, 3, 1))
+quietly seldecomp y x, by(g) insupport mincell(0) bayesboot(reps(10) rseed(123) nodots bca)
+matrix A = e(accel)
+assert e(N_jkfail) == 0
+matrix JK = J(14, 6, .)
+forvalues i = 1/14 {
+    quietly seldecomp y x if _n != `i', by(g) insupport mincell(0)
+    matrix JK[`i', 1] = e(b)
+}
+assert JK[9, 1] == 3 & JK[9, 5] == 0
+jk_accel JK AH
+assert mreldif(AH, A) < `itol'
+restore
+
 * bca with clusters: one jackknife deletion per cluster
 seldecomp y x1 [pw=wt], by(group) bayesboot(reps(10) rseed(5) bca cluster(cluster) nodots)
 assert e(bca) == 1
@@ -683,6 +704,28 @@ forvalues r = 1/6 {
     row_vs_e SV `r' 1e-10
 }
 drop fw_*
+* A variable named contrib inside outcomes() must not select individually's
+* bootstrap column layout. Compare all draws and covariances after a rename.
+preserve
+clear
+set obs 40
+gen byte g = _n > 20
+gen byte x = mod(_n, 2)
+gen byte h = mod(_n, 3)
+gen double y = _n
+gen double y1 = _n^2
+gen double contrib = _n^3
+gen double y2 = _n^4
+quietly seldecomp y x h, by(g) outcomes(y1 contrib y2) sequentially bayesboot(reps(10) rseed(1) nodots)
+matrix D0 = e(bsdraws)
+matrix V0 = e(V)
+assert colsof(D0) == colsof(e(b)) & _se[y_cum_expl:h] > 0
+rename contrib donated
+quietly seldecomp y x h, by(g) outcomes(y1 donated y2) sequentially bayesboot(reps(10) rseed(1) nodots)
+assert mreldif(D0, e(bsdraws)) < `rtol'
+assert mreldif(V0, e(V)) < `rtol'
+restore
+
 * clusters, one-stage replicates
 seldecomp y x1 x2 [pw=wt], by(group) ///
     bayesboot(reps(5) rseed(43) cluster(cluster) nodots saving(f4reps.dta, replace) generate(fc))
@@ -1040,15 +1083,19 @@ assert e(difference) == 0 & missing(e(pct_explained))
 assert missing(e(pct_explained_se))
 matrix PC = e(pct_explained_ci)
 assert missing(PC[1, 1]) & missing(PC[1, 2])
-* nor replicates of it in e(); the other replicates are kept, and a replay at another level
-* recomputes their intervals only
+* The share has no replicates in e(). Its interval retains a missing row at every level.
 confirm matrix e(bsdraws)
 capture confirm matrix e(bsdraws_pct)
 assert _rc != 0
-seldecomp, level(90)
-assert r(level) == 90
-capture confirm matrix r(pct_explained_ci)
-assert _rc != 0
+foreach cmd in "seldecomp, level(95)" "seldecomp, level(90)" "estat bootstrap" {
+    quietly `cmd'
+    if "`cmd'" == "seldecomp, level(90)" assert r(level) == 90
+    matrix CI = r(pct_explained_ci)
+    assert rowsof(CI) == 1 & colsof(CI) == 2
+    assert missing(CI[1,1]) & missing(CI[1,2])
+    local cols : colnames CI
+    assert "`cols'" == "ll ul"
+}
 bstat using r2zero, notable noheader
 assert e(N_reps) == 20 & colsof(e(b)) == 6
 erase r2zero.dta

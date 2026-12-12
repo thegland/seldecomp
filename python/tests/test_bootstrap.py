@@ -1,9 +1,47 @@
 """bayesboot(): the draws of the Python version (the cases with Stata's own replicate weights
 are in test_results.py)."""
 import numpy as np
+import pandas as pd
 
 import common
 import seldecomp as sd
+
+
+def test_bca_rescreens_support_on_deletion():
+    """Compare the internal jackknife with actual refits on the retained rows."""
+    def check(df, spec, cluster=False):
+        units = df["cl"] if cluster else df.index
+        bs = "reps(20) rseed(123) nodots bca" + (" cluster(cl)" if cluster else "")
+        res = sd.seldecomp(df, spec, by="g", insupport=True, bayesboot=bs)
+        refits = [sd.seldecomp(df[units != u], spec, by="g", insupport=True).b
+                  for u in units.unique()]
+        jk = np.vstack(refits)
+        d = jk.mean(axis=0) - jk
+        expected = (d ** 3).sum(axis=0) / (6 * (d ** 2).sum(axis=0) ** 1.5)
+        assert res.e["N_jkfail"] == 0
+        np.testing.assert_allclose(res.accel.iloc[0], expected, atol=1e-12)
+
+    # Only row 9 in the reference group supports the four high focal outcomes.
+    df = pd.DataFrame({"g": [0] * 8 + [1] * 6, "x": [0] * 4 + [1] * 5 + [0] * 5,
+                       "y": [3] * 4 + [100] * 4 + [3] + [1] * 5})
+    check(df, "y x")
+
+    # Removing a cluster of two eliminates a category in the second pair.
+    # The middle group's rows are still required in the first pair.
+    i = np.arange(22)
+    df = pd.DataFrame({"g": [0] * 8 + [1] * 8 + [2] * 6,
+                       "x": ([0] * 4 + [1] * 4) * 2 + [1, 1, 0, 0, 0, 0],
+                       "y": (i + 1) ** 2, "den": (i + 1) % 4 + 1, "cl": np.where(i == 17, 16, i)})
+    check(df, "y x, chain ratio(den)", cluster=True)
+
+
+def test_bca_recut_requires_enough_reference_rows():
+    i = np.arange(1, 13)
+    df = pd.DataFrame({"g": (i > 8).astype(int), "x": i % 4, "y": i})
+    res = sd.seldecomp(df, "y c.x", by="g", contvars="x 4, refgroup recut",
+                       bayesboot="reps(10) rseed(123) nodots bca")
+    # Each reference deletion leaves only three observations for four bins.
+    assert res.e["N_jkfail"] == 4
 
 
 def test_seed_reproduces():

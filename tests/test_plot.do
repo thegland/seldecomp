@@ -879,10 +879,10 @@ program define check_waterfall
     tempname b V R
     matrix `b' = e(b)
     local D = `b'[1, colnumb(`b', "`eq0':difference")]
-    * the rounding threshold of the labels (Display_eps): 1e-13 times the largest mean
+    * the rounding threshold of the labels (Display_eps): 16 double epsilons times the largest mean
     local eps 0
     foreach m in focal_group raked_focal ref_group {
-        local eps = max(`eps', 1e-13 * abs(`b'[1, colnumb(`b', "`eq0':`m'")]))
+        local eps = max(`eps', 16 * c(epsdouble) * abs(`b'[1, colnumb(`b', "`eq0':`m'")]))
     }
     if "`ci'" != "" matrix `V' = e(V)
     local names
@@ -1114,7 +1114,7 @@ end
 *     ("+" when positive, 3 significant digits) and, unless the difference is below the
 *     rounding threshold, "(p%)" with p = 100 * value in e(b) / difference (the share of the
 *     stage table, so on the way down a fall has a positive share); a step below the
-*     threshold (1e-13 times the largest mean, as in Display_eps) reads "0" and "(0%)";
+*     threshold (16 double epsilons times the largest mean, as in Display_eps) reads "0" and "(0%)";
 *   - a connector (pcspike) between consecutive rows at the level of the first one's end;
 *   - no legend; the title (not with -notitle-, for a title() given in twoway()); no note.
 * With -reverse- (makeplot(waterfalllevels, reverse)) the stages of the reverse order: the blocks
@@ -1155,7 +1155,7 @@ program define check_levels
     local g2v = `b'[1, colnumb(`b', "`eq0':ref_group")]
     local D = `b'[1, colnumb(`b', "`eq0':difference")]
     local mx = max(abs(`g1v'), abs(`r1v'), abs(`g2v'))
-    local eps = 1e-13 * `mx'
+    local eps = 16 * c(epsdouble) * `mx'
     local names `eq0':focal_group
     foreach bn of local blocks {
         local names `names' `pfx'marg_expl:`bn'
@@ -3071,8 +3071,8 @@ gen double ydn = -yd
 qui seldecomp ydn x1 x2, by(g) sequentially fixothermargins makeplot(waterfalllevels, swapaxis twoway(name(sdl0n, replace)))
 check_levels sdl0n, horizontal save(L_0)
 assert L_0[1, 1] == 0 & `.sdl0n.plotregion1.xscale.curmax' == 0
-* a step below the rounding threshold reads 0 with a share of 0, in levels as in the waterfall
-* (means of a million, steps of about 1e-13 of them)
+* A small step above roundoff is kept even on a large baseline. A step
+* below the threshold is still labelled zero, in levels and the waterfall.
 clear
 set obs 400
 set seed 99
@@ -3082,7 +3082,9 @@ gen byte x2 = runiform() < .5
 gen double yc = 1e6 + 1e-7*x1 + 1e-7*g
 qui seldecomp yc x1 x2, by(g) sequentially fixothermargins makeplot(waterfalllevels, twoway(name(sdlz, replace)))
 check_levels sdlz, save(L_z)
-assert strpos(`"`L_z_labs'"', "|1,000,000|0 (0%)|0 (0%)|1,000,000|")
+assert abs(_b[marg_expl:x1]) > 16 * c(epsdouble) * 1e6
+assert abs(_b[marg_expl:x2]) < 16 * c(epsdouble) * 1e6
+assert strpos(`"`L_z_labs'"', "|0 (0%)|") & !strpos(`"`L_z_labs'"', "|0 (0%)|0 (0%)|")
 seldecomp, makeplot(waterfall, twoway(name(sdlzw, replace)))
 check_waterfall sdlzw
 * a mean just below 10,000 reads 10,000 (not 1.0e+04), beside 10,006 and 10,009; the mirror

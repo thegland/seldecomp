@@ -157,6 +157,20 @@ def recode_present(coded, keep):
                  [coded.values[p - 1] for p in present])
 
 
+def support_screen(coded, focal, reference):
+    """Focal rows outside the reference support and each term's supported levels.
+
+    The reference mask excludes deleted observations in a BCa jackknife refit.
+    """
+    out = np.zeros(len(focal), dtype=bool)
+    present = []
+    for c in coded:
+        has = np.bincount(c.codes[reference], minlength=c.nlev + 1) > 0
+        out |= focal & ~has[c.codes]
+        present.append(has[1:])
+    return out, present
+
+
 def stage_text(nstages, stages):
     """"stage 2", "stages 1-3, 5": the stages (1-based) a note refers to; empty with one stage."""
     stages = list(stages)

@@ -894,9 +894,9 @@ def seldecomp(data, spec, by=None, *, weights=None, subset=None, labels=None, va
         if bsgen is not None:
             for r in range(1, bs["reps"] + 1):
                 nm = "%s_%d" % (bsgen, r)
+                if not P.valid_name(nm):
+                    raise SeldecompError("%s invalid name" % nm, 198)
                 if not bsgenreplace:
-                    if not P.valid_name(nm):
-                        raise SeldecompError("%s invalid name" % nm, 198)
                     if nm in cols:
                         raise SeldecompError("variable %s already defined" % nm, 110)
                 else:

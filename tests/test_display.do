@@ -965,7 +965,7 @@ log_count `"`lgf'"' "Inference:"
 assert r(n) == 0
 log_after `"`lgf'"' "Number of obs" 1
 assert substr(`"`r(line)'"', 1, 21) == "Focal Group (raked): "
-* (b) a value smaller in magnitude than 1e-13 times the largest of the outcome's
+* (b) a value smaller than 16 double epsilons times the largest magnitude of the outcome's
 * focal_group, raked_focal and ref_group is displayed as 0; e() keeps it. The data:
 * a constant outcome, whose block contributions are rounding error; an
 * outcome with means of 1e7, whose x2 contribution (-9.76e-06, 5e-13 of the means) is real
@@ -1066,6 +1066,37 @@ log_count `"`lgf'"' "Zero wt: zero raked weights."
 assert r(n) == 1
 log_count `"`lgf'"' "Raking failure counts"
 assert r(n) == 0
+* A small real difference on a large baseline must be tested at its stored
+* value. Both the ordinary and chained displays should agree with lincom.
+clear
+set obs 128
+gen byte g = _n > 64
+gen byte x = mod(_n,4) < 2
+gen double y = .
+foreach divisor in 16 512 {
+    * The smaller difference rounds to zero for display only.
+    quietly replace y = 2^40 + mod(_n,2)*2 + g/`divisor'
+    foreach mode in ordinary chain {
+        local opt = cond("`mode'" == "chain", "chain", "")
+        local eq = cond("`mode'" == "chain", "p1", "overall")
+        quietly seldecomp y x, by(g) `opt' bayesboot(reps(29) rseed(99) nodots level(95))
+        quietly lincom [`eq']difference, level(95)
+        local bhat = strtrim(string(r(estimate), "%9.0g"))
+        if `divisor' == 512 local bhat 0
+        local pv = strtrim(string(r(p), "%5.3f"))
+        local lb = strtrim(string(r(lb), "%9.0g"))
+        local ub = strtrim(string(r(ub), "%9.0g"))
+        assert r(estimate) != 0 & r(p) < .999
+        log using `"`lgf'"', text replace name(dlog)
+        seldecomp, level(95)
+        log close dlog
+        log_rows `"`lgf'"' "Difference |"
+        assert r(n) >= 1
+        local line = strtrim(substr(`"`r(row1)'"', 19, .))
+        assert word("`line'", 1) == "`bhat'" & word("`line'", 4) == "`pv'"
+        assert word("`line'", 5) == "`lb'" & word("`line'", 6) == "`ub'"
+    }
+}
 * (c) covariatedetail's columns: observations and weighted shares of the focal group and
 * reference group, the focal group share under the final raked weights, and the gap (focal group
 * minus reference group, the order of the difference, never -0.0000); the cells of an interaction by their value

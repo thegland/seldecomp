@@ -5,6 +5,10 @@ import io
 import os
 import re
 
+import numpy as np
+import pandas as pd
+from scipy import stats
+
 import common
 import seldecomp as sd
 from seldecomp import _display, _parse
@@ -44,6 +48,41 @@ def follow_text(res, cmd):
     if head == "seldecomp":
         return _display.replay_text(res, **kw)
     return _display.estat_text(res, **kw)
+
+
+def test_large_offset_inference_uses_raw_estimates():
+    i = np.arange(1, 129)
+    g = (i > 64).astype(int)
+    for chain in (False, True):
+        for gap in (1 / 16, 1 / 512):
+            # The smaller gap falls below the display threshold, but must
+            # still enter the test statistic and interval at full precision.
+            df = pd.DataFrame({"g": g, "x": (i % 4 < 2).astype(int),
+                               "y": 2 ** 40 + (i % 2) * 2 + g * gap})
+            res = sd.seldecomp(df, "y x", by="g", chain=chain, bayesboot="reps(29) rseed(99) nodots")
+            rows = [s.split("|")[1].split() for s in str(res).splitlines() if "Difference |" in s]
+            keys = ["p1:difference", "total:difference"] if chain else ["overall:difference"]
+            assert len(rows) == len(keys)
+            for row, key in zip(rows, keys):
+                z = res.b[key] / np.sqrt(res.V.loc[key, key])
+                if gap == 1 / 16:
+                    assert float(row[0]) == -gap
+                assert row[2:4] == ["%.2f" % z, "%.3f" % (2 * stats.norm.sf(abs(z)))]
+                np.testing.assert_allclose(np.array(row[4:], float), res.ci_normal[key], rtol=1e-6)
+
+
+def test_undefined_share_interval_on_replay():
+    i = np.arange(80)
+    df = pd.DataFrame({"g": i // 40, "x": i % 2, "y": 0.0})
+    res = sd.seldecomp(df, "y x", by="g", bayesboot="reps(9) rseed(35) nodots")
+    with contextlib.redirect_stdout(io.StringIO()):
+        original = res.estat_bootstrap()
+        res.display(level=88)
+        replay = res.estat_bootstrap()
+    assert replay["level"] == 88
+    interval = replay["pct_explained_ci"]
+    assert interval.shape == (1, 2) and interval.isna().all().all()
+    pd.testing.assert_frame_equal(interval, original["pct_explained_ci"])
 
 
 def test_output_as_stata():

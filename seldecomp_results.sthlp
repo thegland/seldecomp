@@ -76,10 +76,12 @@
     gives 0. A stop at the {cmd:iterate()} limit gives 0. Column
     {cmd:converged} of {cmd:e(bystage)}, {cmd:e(bystage_rev)}, and
     {cmd:e(bystage_detail)} gives the value of each stage{p_end}
-{synopt:{cmd:e(targets_met)}}1 if every raking margin of every stage was met
-    within {cmd:ctrltolerance()}; 0 otherwise (a miss that {cmd:force}
-    keeps). Column {cmd:badcontrols} of {cmd:e(bystage)}
-    counts the misses by stage{p_end}
+{synopt:{cmd:e(targets_met)}}1 if all main stages met every target within
+    {cmd:ctrltolerance()}, 0 otherwise. This covers every row of {cmd:e(bystage)},
+    including the overall row with {cmd:individually}. It excludes additional
+    {cmd:detail} and {cmd:reverse} stages. For misses in those stages, see the
+    {cmd:badcontrols} column of {cmd:e(bystage_detail)} and {cmd:e(bystage_rev)}.
+    {cmd:e(converged)} includes those stages and also checks convergence of the weights.{p_end}
 {synopt:{cmd:e(badcontrols)}}number of raking variables (margins) with a
     control total not met within {cmd:ctrltolerance()}{p_end}
 {synopt:{cmd:e(maxreldif)}}largest relative change of a weight at the last
@@ -393,7 +395,8 @@ the same. These commands do not change
 {synopt:{cmd:r(ci_bc)}}bias-corrected confidence intervals{p_end}
 {synopt:{cmd:r(ci_bca)}}bias-corrected and accelerated confidence intervals
     ({cmd:bca}){p_end}
-{synopt:{cmd:r(pct_explained_ci)}}percentile confidence interval of the
-    explained share; with {cmd:outcomes()}, one row per outcome; with
-    {cmd:chain}, one row per pair and one for the total{p_end}
+{synopt:{cmd:r(pct_explained_ci)}}percentile confidence interval of the explained
+    share. With {cmd:outcomes()}, there is one row per outcome. With {cmd:chain},
+    there is one row per pair and one for the total. An undefined share has
+    missing endpoints at every confidence level.{p_end}
 {p2colreset}{...}

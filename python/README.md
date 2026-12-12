@@ -131,6 +131,7 @@ how output is formatted and whether bonus tables of summary statistics and the l
 - `insupport=True` - drop focal group observations with raking variable levels not represented
   in the reference group. These observations should normally get raked to a weight of 0.
   Specifying this option ensures they are dropped from initial mean calculations as well.
+  With `chain=True`, the exclusion is specific to each pair.
 - `chain=True` - allows specifying a categorical *groupvar* in `by`. The lowest value is taken as
   the focal group, and the highest value as the final reference group. Decompositions are then
   shown going from the focal group to the next highest (second lowest overall) value in
@@ -411,8 +412,8 @@ Scalars
 - `res.e["N_eff_raked"]` - Kish effective sample size of the raked weights
 - `res.e["converged"]` - 1 if the raking of every stage converged and met its targets; 0
   otherwise
-- `res.e["targets_met"]` - 1 if every raking margin of every stage was met within
-  `ctrltolerance`; 0 otherwise
+- `res.e["targets_met"]` - 1 if all stages in `res.bystage` met their targets within
+  `ctrltolerance`, 0 otherwise. Check additional `reverse` and `detail` stages separately.
 - `res.e["N_reps"]` - number of completed bootstrap replicates
 
 Macros

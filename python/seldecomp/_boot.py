@@ -4,7 +4,7 @@ import pandas as pd
 from scipy import stats
 
 from ._estimate import RepFail, rep_values
-from ._prepare import bin_codes, cut_points
+from ._prepare import bin_codes, cut_points, support_screen
 from ._parse import is_string_series
 from ._stata import invnormal, normal, pctile_plain
 from ._stata import macro_value as M
@@ -90,6 +90,11 @@ class _Runner:
     def pair(self, j, w, state):
         f = self.fits[j]
         wj = w[self.pos[j]]
+        if f.ins is not None and np.any((~f.g1) & (wj == 0)):
+            # A deletion can remove the last reference unit supporting a level.
+            # Screen before computing base means, on this pair's copy of the weights.
+            out, _ = support_screen(f.coded, f.g1, (~f.g1) & (wj > 0))
+            wj[out] = 0
         st = {"frc": 0, "itl": 0, "itst": state.setdefault("itst", []), "itrev": 0}
         if self.ctx.recut and self.ctx.contlist:
             try:

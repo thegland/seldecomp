@@ -206,6 +206,16 @@ def test_waterfall_sequentially():
     assert shown["inside"]
 
 
+def test_large_offset_difference_label():
+    df = data().iloc[:128].copy()
+    df["g"] = (df["id"] > 64).astype(int)
+    df["x"] = (df["id"] % 4 < 2).astype(int)
+    df["y"] = 2 ** 40 + (df["id"] % 2) * 2 + df["g"] / 16
+    res = sd.seldecomp(df, "y x", by="g", sequentially=True)
+    shown = read(res.makeplot("waterfall", format="%9.4f"), horiz=False)
+    assert float(shown["labels"]["overall:difference"]) == -1 / 16
+
+
 def test_labels_as_stata():
     """The labels of the bars as Stata draws them for the same command (fixothermargins)."""
     res = fit("fixrev")

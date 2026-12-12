@@ -4,7 +4,7 @@ import numpy as np
 from ._engine import Design, EngineFail, engine
 from ._parse import unquote
 from ._prepare import (bin_codes, code_term, cut_points, fmt_count, fmt_val,
-                       recode_present, stage_text)
+                       recode_present, stage_text, support_screen)
 from ._stata import fmt_g, plural
 from .errors import SeldecompError, warn
 
@@ -165,15 +165,11 @@ def estimate(ctx, touse, focal, ref, pair=0, quiet=False):
             if den is not None:
                 m = m / d1all if d1all != 0 else NAN
             m1all.append(m)
-        out = np.zeros(len(idx), dtype=bool)
+        out, in2 = support_screen(coded, g1, ~g1)
         inslist = []
-        in2 = []
         for t, c in enumerate(coded):
-            has2 = np.bincount(c.codes[~g1], minlength=c.nlev + 1)[1:] > 0
             cnt1 = np.bincount(c.codes[g1], minlength=c.nlev + 1)[1:]
-            in2.append(has2)
-            for l in np.flatnonzero(~has2 & (cnt1 > 0)):
-                out |= g1 & (c.codes == l + 1)
+            for l in np.flatnonzero(~in2[t] & (cnt1 > 0)):
                 inslist.append((t, int(l) + 1, int(cnt1[l])))
         insfail = []
         for t, c in enumerate(coded):

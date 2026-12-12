@@ -17,7 +17,7 @@ import textwrap
 from decimal import Decimal, ROUND_HALF_UP
 
 from ._parse import split_top, unquote
-from ._stata import fmt_g, invnormal
+from ._stata import ROUND_TOL, fmt_g, invnormal
 from .errors import SeldecompError
 
 TYPES = ("stages", "marginal", "waterfall", "waterfalllevels")
@@ -378,7 +378,7 @@ def _setup(res, type, swapaxis, ci, citype, reverse, chainstep, outcome, fmt, bl
     P.horiz = (P.type == "marginal") != bool(swapaxis)
     if ci:
         P.ci, P.cilabel, P.cilevel = _intervals(res, citype, level)
-    # the rounding threshold: 1e-13 times the largest of the outcome's (the pair's) means
+    # Use the same rounding threshold as the outcome or pair's coefficient table.
     if P.chain:
         eqs = ["p%d" % oi] if oi > 0 else ["p%d" % (j + 1) for j in range(int(e.get("N_pairs", 0)))]
     else:
@@ -388,7 +388,7 @@ def _setup(res, type, swapaxis, ci, citype, reverse, chainstep, outcome, fmt, bl
         for r in ("focal_group", "raked_focal", "ref_group"):
             if eq + ":" + r in P.b.index:
                 s = max(s, abs(float(P.b[eq + ":" + r])))
-    P.eps = 1e-13 * s
+    P.eps = ROUND_TOL * s
     P.Dz = abs(P.D) < P.eps
     P.Dtxt = _num(0.0 if P.Dz else P.D, P.fmt)
     # the groups: their value labels, else "by = value"

@@ -1,7 +1,7 @@
 """Raking (iterative proportional fitting) with trimming."""
 import numpy as np
 
-from ._stata import EPSFLOAT, reldif
+from ._stata import ROUND_TOL, reldif
 
 TRIM_ONCE, TRIM_SOMETIMES, TRIM_OFTEN = 1, 2, 3
 
@@ -39,10 +39,12 @@ def bounds_clash(w0, tb):
     """Observations whose bounds contradict: (loabs above w0 * hirel, w0 * lorel above hiabs)."""
     hirel, lorel, hiabs, loabs = tb
     c1 = c2 = 0
+    # Rescaling a base weight and an absolute bound separately can move equal
+    # limits a few ulps apart. Use relative slack even for very small weights.
     if loabs is not None and hirel is not None:
-        c1 = int(np.sum(loabs > w0 * hirel))
+        c1 = int(np.sum(loabs > (w0 * hirel) * (1 + ROUND_TOL)))
     if lorel is not None and hiabs is not None:
-        c2 = int(np.sum(w0 * lorel > hiabs))
+        c2 = int(np.sum(w0 * lorel > hiabs * (1 + ROUND_TOL)))
     return c1, c2
 
 
@@ -114,19 +116,19 @@ def rake(w, margins, iterate=10000, tol=1e-8, ctrltol=1e-6, tb=(None, None, None
     for k, (idx, levels, targets) in enumerate(margins):
         achieved = np.bincount(idx, weights=w, minlength=len(levels))
         rd = reldif(achieved, targets)
-        mr = float(rd.max())
+        # Use the last level in an exact tie, including across margins.
+        worst = len(rd) - 1 - int(np.argmax(rd[::-1]))
+        mr = float(rd[worst])
         badtargets += int(np.sum(rd > ctrltol))
+        if mr >= mrdmax:
+            mrdmax = mr
+            wk, wl = k, levels[worst]
         if mr > ctrltol:
             badc += 1
             if want_misses:
-                worst = int(np.flatnonzero(rd == mr)[-1])
                 res.misses.append((k, levels[worst], float(targets[worst]), float(achieved[worst]),
                                    float(rd[worst])))
         bad0 += int(np.sum((targets == 0) & (rd > ctrltol)))
-        mrdmax = max(mrdmax, mr)
-        hit = np.flatnonzero(reldif(rd, mrdmax) < EPSFLOAT)
-        if len(hit):
-            wk, wl = k, levels[int(hit[-1])]
     hirel, lorel, hiabs, loabs = tb
     ntr = [0, 0, 0, 0]
     atbound = np.zeros(len(w), dtype=bool)

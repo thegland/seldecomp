@@ -53,9 +53,10 @@
   otherwise. Every stage includes the stages of `reverse` and `detail`. A missed target that
   `force` keeps gives 0. A stop at the `iterate` limit gives 0. Column `converged` of
   `res.bystage`, `res.bystage_rev`, and `res.bystage_detail` gives the value of each stage
-- `res.e["targets_met"]` - 1 if every raking margin of every stage was met within
-  `ctrltolerance`; 0 otherwise (a miss that `force` keeps). Column `badcontrols` of
-  `res.bystage` counts the misses by stage
+- `res.e["targets_met"]` - 1 if every stage in `res.bystage` met all raking margins within
+  `ctrltolerance`, 0 if `force` kept a miss. The `badcontrols` column counts misses by stage.
+  For the additional `reverse` and `detail` stages, check that column in
+  `res.bystage_rev` and `res.bystage_detail` separately.
 - `res.e["badcontrols"]` - number of raking variables (margins) with a control total not met
   within `ctrltolerance`
 - `res.e["maxreldif"]` - largest relative change of a weight at the last iteration; missing with
@@ -228,7 +229,8 @@
   `bayesboot`, also `pct_explained_se`, `pct_explained_ll`, and `pct_explained_ul`
 - `res.cuts#_p#` - (`chain`) cut points of binned continuous variable *#*, pair *#*
 - `res.reps` - number of completed replicates per bootstrapped element
-- `res.pct_explained_ci` - percentile confidence interval of the explained share
+- `res.pct_explained_ci` - percentile confidence interval of the explained share.
+  If the difference is zero, both limits are missing at every confidence level.
 - `res.b_bs` - means of the bootstrap replicates
 - `res.bias` - bootstrap bias estimates
 - `res.se` - bootstrap standard errors

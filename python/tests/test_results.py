@@ -7,6 +7,32 @@ import common
 import seldecomp as sd
 
 
+def test_mixed_trim_bounds_at_equality():
+    # Rescaling the limits separately can put .625 * 21 above 13.125 by one ulp.
+    df = pd.DataFrame({"g": [0] * 4 + [1] * 4, "x": [0, 0, 1, 1] * 2,
+                       "y": range(8), "w": [21., 1.] * 4})
+    res = sd.seldecomp(df, "y x", by="g", weights="w", trimlorel=.625, trimhiabs=13.125)
+    assert res.e["targets_met"] == 1
+    np.testing.assert_allclose(res.weights["rw"].iloc[:4], [13.125, 8.875] * 2)
+    try:
+        sd.seldecomp(df, "y x", by="g", weights="w", trimlorel=.625, trimhiabs=13.125 - 1e-10)
+    except sd.SeldecompError as ex:
+        assert ex.rc == 198 and "contradict" in ex.message
+    else:
+        raise AssertionError("contradictory bounds were accepted")
+
+
+def test_worst_margin_identifies_the_only_miss():
+    i = np.arange(1, 201)
+    g = (i > 100).astype(int)
+    df = pd.DataFrame({"g": g, "x": (i % 10 < 6 - g).astype(int),
+                       "z": np.isin(i % 10, [2, 3, 4, 5, 6]).astype(int), "y": i})
+    res = sd.seldecomp(df, "y x z", by="g", ctrltolerance=1e-12, force=True)
+    assert res.e["badcontrols"] == 1
+    assert res.e["worstvar"] == res.e["raking_miss1_var"] == "x"
+    assert res.e["worstcat"] == res.e["raking_miss1_level"]
+
+
 def test_cases_agree_with_stata():
     """Scalars, text results, matrices and notes of every case that runs."""
     checked = 0

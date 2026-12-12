@@ -5,7 +5,7 @@ from decimal import ROUND_HALF_UP, Decimal, localcontext
 
 import numpy as np
 
-EPSFLOAT = 2.0 ** -23
+ROUND_TOL = 16 * np.finfo(float).eps
 
 
 def reldif(a, b):

@@ -31,6 +31,26 @@ foreach freq in once sometimes often {
     }
 }
 
+* Mixed bounds can coincide exactly in original units even when the
+* rescaled limits differ in the last bit. Real conflicts must still fail.
+clear
+set obs 12
+gen byte g = _n > 6
+gen byte x = mod(_n, 2)
+gen double w = cond(inlist(_n, 1, 2, 7, 8), 5, 1)
+gen double y = _n
+quietly seldecomp y x [pw=w], by(g) trimhiabs(2.5) generate(upper)
+quietly seldecomp y x [pw=w], by(g) trimhiabs(2.5) trimlorel(.5) generate(both)
+assert e(targets_met) == 1
+assert abs(both - upper) < 1e-10
+assert abs(both - 2.5) < 1e-10 if g == 0 & w == 5
+capture seldecomp y x [pw=w], by(g) trimhiabs(2.49999999999) trimlorel(.5)
+assert _rc == 198
+quietly seldecomp y x [pw=w], by(g) trimloabs(1) trimhirel(1)
+assert e(targets_met) == 1
+capture seldecomp y x [pw=w], by(g) trimloabs(1.00000000001) trimhirel(1)
+assert _rc == 198
+
 * Independent union-of-bounds count for nonconstant controls and unequal weights.
 clear
 set obs 96

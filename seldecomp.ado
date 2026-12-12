@@ -525,6 +525,12 @@ program define Estimate, eclass
                 di as err "bayesboot(generate()): type generate(stub) or generate(stub, replace)"
                 exit 198
             }
+            // Validate the longest suffix even with replace, before a draw or a file check.
+            capture confirm name `generate'_`reps'
+            if _rc {
+                di as err "bayesboot(generate()): `generate'_`reps' is not a valid variable name"
+                exit 198
+            }
             local bsgenreplace `replace'
         }
         local bsreps    `reps'
@@ -1774,16 +1780,15 @@ program define Estimate, eclass
                 if !_rc local gnsvy `gnsvy' `tv'
             }
         }
-        // variables made by an earlier full-sample call of the same prefix run, with the same
-        // specification and estimation sample, are replaced (Stata 19's bayesboot prefix makes
-        // a dry run first, and bootstrap's bca a jackknife: seldecomp_gencache); anything else
-        // needs replace. Under a prefix, replace overwrites only a variable that generate()
+        // A repeated full-sample call (bayesboot's dry run or bootstrap bca's jackknife)
+        // can reuse unchanged weights. A prefix may have stopped before its first replicate,
+        // so the cache alone never authorizes a replacement. Under a prefix, explicit
+        // replace overwrites only a variable that generate()
         // made (characteristic seldecomp_cmd): the prefix's own variables (the cluster() and
         // strata() of bootstrap and jackknife, svy's subpop()) cannot be seen here, and the
         // prefix reads them after this call
         local gcok 0
-        if `ccrep' mata: seldecomp_gencache("check", st_local("gennames"))
-        if `gcok' local replace replace
+        if `ccrep' & "`replace'" == "" mata: seldecomp_gencache("check", st_local("gennames"))
         foreach gn of local gennames {
             capture confirm name `gn'
             if _rc {
@@ -1804,8 +1809,10 @@ program define Estimate, eclass
                 di as err "generate(): `gn' is `role'; choose another name"
                 exit 198
             }
-            if "`replace'" == "" confirm new variable `gn'
-            else if `ccrep' & !`gcok' {
+            if "`replace'" == "" {
+                if !`gcok' confirm new variable `gn'
+            }
+            else if `ccrep' {
                 capture confirm variable `gn', exact
                 if !_rc {
                     mata: st_local("gnmade", strofreal(st_global("`gn'[seldecomp_cmd]") != ""))
@@ -2142,7 +2149,7 @@ program define Estimate, eclass
         // warning)
     }
     // converged: the weights converged and the targets were met; a miss kept by force makes
-    // it 0. targets_met (e(targets_met)): every margin of every stage met.
+    // it 0. e(targets_met) covers the main stages, excluding detail and reverse.
     // rconv#: the raking's own convergence of stage #, for the notes
     local tmet 1
     forvalues s = 1/`nstages' {
@@ -2894,7 +2901,7 @@ program define Estimate, eclass
             tvlist(`tvlist') nlevlist(`nlevlist') nstages(`nstages') stagedefs(`stagedefs')  ///
             b(`b') v(`V') bs(`BS') reps(`bsreps') dots(`bsdots') `bsnodots' ipfopts(`ipfopts') ///
             tnames(`tnames') level(`level') engopts(`engopts') pct(`pctlist')                 ///
-            `holdothers' `bsseq' `bsbca' `bsties' `bsopts'
+            `holdothers' `bsseq' `o_variant' `o_insupport' `bsbca' `bsties' `bsopts'
         local bsk       = r(k)
         local bsseed    = r(seed)
         local N_reps    = r(N_reps)
@@ -2959,6 +2966,13 @@ program define Estimate, eclass
         forvalues s = 1/`nstages' {
             if `s' == `nstages' local gn `generate'
             else local gn `generate'_s`s'
+            // Verify the sample and weights row by row, even if their sums matched.
+            // A repeated call without replace must leave existing variables untouched.
+            if `gcok' {
+                capture assert cond(`touse', reldif(`gn', cond(`g1' == 1, `rw`s'', `w')) <= 1e-12, `gn' == .)
+                if _rc confirm new variable `gn'
+                continue
+            }
             // the exact name: with varabbrev on, drop takes an abbreviation (another variable)
             if "`replace'" != "" {
                 capture confirm variable `gn', exact
@@ -3785,7 +3799,7 @@ program define Chain, eclass
             b(`b') v(`V') bs(`BS') reps(`bsreps') dots(`ch_bsdots') `ch_bsnodots'             ///
             ipfopts(`ipfopts') tnames(`tnames') level(`ch_level') engopts(`engopts')          ///
             pct(`pctlist') `holdothers' `ch_bsseq' `ch_bsbca' `ch_bsties' `bsopts'            ///
-            chain(`J') ptouse(`ptl') pg1(`pgl') ptv(`ptvl') pnl(`pnll')
+            chain(`J') ptouse(`ptl') pg1(`pgl') ptv(`ptvl') pnl(`pnll') `em_insupport'
         local N_reps    = r(N_reps)
         local N_fail    = r(N_fail)
         local N_iter    = r(N_iter)
@@ -5099,7 +5113,7 @@ program define Engine, rclass
         [ rwlist(string) ipfopts(string asis) tnames(string) trimhiabs(real -1) ///
           trimloabs(real -1) mincell(integer 10) holdothers contrib NOIsily              ///
           ylist(string) resx(string) den(string) skipdiag trimsupportoverride ///
-          checks(name) misses(name) ]
+          checks(name) misses(name) insupport ]
     local ny = 1 + `: word count `ylist''
 
     forvalues t = 1/`nterms' {
@@ -5140,6 +5154,18 @@ program define Engine, rclass
     // and the bound holds them; the margin it leaves unmet fails the stage (r(supmiss#)).
     // trimsupportoverride, or no lower bound: they are set aside with zero raked weight
     local incl = ("`trimsupportoverride'" == "" & (`trimloabs' != -1 | `haslorel'))
+
+    // With insupport, deleting a BCa unit can remove a reference level. Screen all
+    // terms before computing the base means, separately for each affected chain pair.
+    // The point estimate was already screened and the Bayesian draws keep its support.
+    if "`insupport'" != "" {
+        tempvar keep out
+        qui gen byte `keep' = `touse' & `w' > 0
+        qui gen byte `out' = 0
+        mata: seldecomp_screen("`tvlist'", "`nlevlist'", "`keep'", "`g1'", "`out'")
+        qui replace `keep' = 0 if `out'
+        local touse `keep'
+    }
 
     // group means and totals (zero weights contribute nothing)
     qui sum `y' [iw=`w'] if `touse' & `g1' == 1, meanonly
@@ -5772,7 +5798,7 @@ program define Bootstrap, rclass
         tvlist(string) nlevlist(string) nstages(integer) stagedefs(string) b(name) v(name) ///
         bs(name) reps(integer) dots(integer) level(cilevel)                                 ///
         [ ipfopts(string asis) engopts(string asis) tnames(string) pct(string) NODOTS       ///
-          holdothers sequential bca ties cluster(varname) seed(string)                         ///
+          holdothers sequential individually insupport bca ties cluster(varname) seed(string) ///
           bsgen(name) bsgenreplace bsfile(string) replace outcomes(string) reverse           ///
           rtvlist(string) rnlevlist(string) rtnames(string) rstagedefs(string)               ///
           recut(string) rcvars(string) rcq(string) rcsample(string) force                   ///
@@ -5784,7 +5810,8 @@ program define Bootstrap, rclass
 
     // individually (Engine's contrib): a replicate's stage values are columns 5 and 1 (the
     // contributions and the remainder; the raked means of the blocks' own rakings)
-    local contrib = (strpos(" `engopts' ", " contrib ") > 0)
+    // Use the mode explicitly. An outcome in ylist() can itself be named contrib.
+    local contrib = ("`individually'" != "")
     // outcomes(): all outcomes (Engine gets the further ones through engopts); RB# holds the
     // replicate's stage results of outcome #, RBR# those of the reverse order
     local ny = max(1, `: word count `outcomes'')
@@ -6062,20 +6089,28 @@ program define Bootstrap, rclass
     // detail: a term stage that is not the last of its block has no number of the point
     // estimate's stages; it is marked as the reverse order is (the note is then not folded)
     local itdet 0
-    // Track only variables actually written: an interruption can leave later names unused,
-    // including pre-existing variables that generate(..., replace) has not reached yet.
-    local bscreated
+    // Stage draws under temporary names. A failed or interrupted run leaves the
+    // original variables in place, including those named by generate(..., replace).
+    local bsdrawvars
+    local bstargets
+    local bsold
+    local bsbackups
     forvalues r = 1/`reps' {
         Draw_weights, w(`w') bw(`bw') touse(`touse') obsid(`obsid') `dwopts'
         if "`bsgen'" != "" {
-            // (the exact name: with varabbrev on, drop takes an abbreviation, another variable)
+            tempvar draw
+            qui gen double `draw' = `bw' if `touse'
+            label variable `draw' "Bayesian bootstrap weights, replicate `r'"
+            local bsdrawvars `bsdrawvars' `draw'
+            local bstargets `bstargets' `bsgen'_`r'
             if "`bsgenreplace'" != "" {
                 capture confirm variable `bsgen'_`r', exact
-                if !_rc drop `bsgen'_`r'
+                if !_rc {
+                    tempvar old
+                    local bsold `bsold' `bsgen'_`r'
+                    local bsbackups `bsbackups' `old'
+                }
             }
-            qui gen double `bsgen'_`r' = `bw' if `touse'
-            local bscreated `bscreated' `bsgen'_`r'
-            label variable `bsgen'_`r' "Bayesian bootstrap weights, replicate `r'"
         }
         local rc 0
         local tbc 0
@@ -6205,14 +6240,7 @@ program define Bootstrap, rclass
         }
     }
     if "`nodots'" == "" & mod(`ndots', 50) != 0 di ""
-    if "`bsbreak'" != "" {
-        // do not leave partial bayesboot(generate()) variables behind
-        foreach gn of local bscreated {
-            capture confirm variable `gn', exact
-            if !_rc drop `gn'
-        }
-        exit 1
-    }
+    if "`bsbreak'" != "" exit 1
     postclose `ph'
     // what failed the replications, and what to do: given by
     // Estimate in one note, or in the note of the point estimate's iterate() limit; here in
@@ -6244,16 +6272,13 @@ program define Bootstrap, rclass
     }
     local N_reps = `reps' - `nfail'
     if `N_reps' < 2 {
-        foreach gn of local bscreated {
-            capture confirm variable `gn', exact
-            if !_rc drop `gn'
-        }
         di as err "{p 0 4 2}bayesboot(): `N_reps' of `reps' replications succeeded; 2 or more are required. Failures: `bswhy'{p_end}"
         exit 430
     }
 
     // ---- jackknife acceleration for BCa -------------------------------------
     if "`bca'" != "" {
+        local engopts `engopts' `insupport'
         tempvar unit jw
         sort `obsid'
         if "`cluster'" == "" {
@@ -6377,11 +6402,6 @@ program define Bootstrap, rclass
         if "`jkbreak'" != "" {
             capture mata: mata drop seldecomp_JK
             capture mata: mata drop _sd_INC _sd_u
-            // nor the bayesboot(generate()) variables made by the replicate loop
-            foreach gn of local bscreated {
-                capture confirm variable `gn', exact
-                if !_rc drop `gn'
-            }
             exit 1
         }
         // Keep the acceleration from the deletions that ran. Return the failed-deletion count
@@ -6496,13 +6516,8 @@ program define Bootstrap, rclass
         label data "seldecomp: Bayesian bootstrap replicates"
         capture noisily qui save `"`bsfile'"', `replace'
         if _rc {
-            // the file could not be written: no bayesboot(generate()) variables left behind
             local rc = _rc
             restore
-            foreach gn of local bscreated {
-                capture confirm variable `gn', exact
-                if !_rc drop `gn'
-            }
             exit `rc'
         }
         di as txt `"(replicate results saved in `bsfile')"'
@@ -6543,6 +6558,12 @@ program define Bootstrap, rclass
             local pcn `pcn' total:pct_explained
         }
         matrix colnames `bs'_bsdraws_pct = `pcn'
+    }
+
+    // Publish all draws in one rename after saving() and all calculations succeed.
+    // Replaced variables take temporary names and are dropped on return.
+    if "`bsgen'" != "" {
+        nobreak rename (`bsold' `bsdrawvars') (`bsbackups' `bstargets')
     }
 
     return scalar k = `kb'
@@ -6854,7 +6875,7 @@ end
 *   and its components, | between terms), numbered as seldecomp_group numbers them. The level
 *   counts go to c_local s_nll (nlevlist() with those terms' counts replaced) and s_rnll (the
 *   reverse order: rtix() holds each of its terms' positions in the forward order); s_rcrc is
-*   0, or _pctile's return code when a deletion leaves no observation to take quantiles of
+*   0 on success, 2001 for too few observations, or the return code of _pctile
 * ============================================================================
 program define Recut
     syntax, w(varname) touse(varname) g1(varname) sample(string) vars(string) q(string) ///
@@ -6862,10 +6883,17 @@ program define Recut
     local cond `touse' & `w' > 0
     if "`sample'" == "focalgroup" local cond `cond' & `g1' == 1
     else if "`sample'" == "refgroup" local cond `cond' & `g1' == 0
+    // As in Bin_quantiles, require at least q observations in the selected sample.
+    qui count if `cond'
+    local n = r(N)
     local i 0
     foreach x of local vars {
         local ++i
         local qi : word `i' of `q'
+        if `n' < `qi' {
+            c_local s_rcrc 2001
+            exit
+        }
         local b : word `i' of `bins'
         capture _pctile `x' [aw=`w'] if `cond', nq(`qi')
         if _rc {
@@ -7173,6 +7201,11 @@ program define Display_ci
         else matrix `prefix'_pct_explained_ci = (`pct_ll', `pct_ul')
         matrix colnames `prefix'_pct_explained_ci = ll ul
     }
+    else if `nout' == 1 & missing(e(pct_explained)) {
+        // No share draws for a zero difference. Keep the same shape at every level.
+        matrix `prefix'_pct_explained_ci = J(1, 2, .)
+        matrix colnames `prefix'_pct_explained_ci = ll ul
+    }
     c_local cilevel `level'
 end
 
@@ -7217,11 +7250,8 @@ program define Display_pct6
 end
 
 program define Display_eps
-    // Display_eps lmacname [#]: the rounding threshold of outcome #, 1e-13 times the
-    // largest magnitude of its focal_group, raked_focal and ref_group in e(b). Every value of the
-    // decomposition is a mean or a difference of such means, computed in double precision
-    // (about 16 significant digits); a value smaller in magnitude than the threshold is rounding
-    // error of that subtraction and is displayed as 0. The display only: e() keeps the values
+    // Hide subtraction noise within a few double-precision rounding errors of
+    // the largest group mean. Tests and intervals use the unrounded estimates.
     args lname o
     if "`o'" == "" local o 1
     local eq0 = cond("`e(outcomes)'" != "", word("`e(outcomes)'", `o'), "overall")
@@ -7244,7 +7274,7 @@ program define Display_eps
             if `c' < . local s = max(`s', abs(`b'[1, `c']))
         }
     }
-    c_local `lname' = 1e-13 * `s'
+    c_local `lname' = 16 * c(epsdouble) * `s'
 end
 
 program define Display_fmts
@@ -7921,15 +7951,14 @@ program define Display_table
             local preveq `eq'
         }
         local coef = `b'[1, `j']
-        if abs(`coef') < `eps' local coef 0
+        local shown = cond(abs(`coef') < `eps', 0, `coef')
         // a stage row: its block or term as shown (varlabels: their labels)
         Row_lab nml `eq' `nm'
-        di as txt `"{ralign 16:`macval(nml)'} {c |}"' as res _col(`=30 - `cw'') `cf' `coef' _c
+        di as txt `"{ralign 16:`macval(nml)'} {c |}"' as res _col(`=30 - `cw'') `cf' `shown' _c
         if `hasV' {
-            // a std. err. below the threshold is 0: the row shows its coefficient only
+            // Omit inference for a zero or numerically indistinguishable standard error.
             local se = sqrt(`V'[`j', `j'])
-            if `se' < `eps' local se 0
-            if `se' < . & `se' > 0 {
+            if `se' < . & `se' > 0 & `se' >= `eps' {
                 local z = `coef' / `se'
                 if `df' < . local p = 2 * ttail(`df', abs(`z'))
                 else local p = 2 * normal(-abs(`z'))
@@ -8928,10 +8957,10 @@ program define Display_chain
         }
         local j = colnumb(`b', "`fn'")
         local coef = `b'[1, `j']
-        if abs(`coef') < `eps' local coef 0
+        local shown = cond(abs(`coef') < `eps', 0, `coef')
         if "`bootci'" != "" {
             // as Display_bootci: bias, std. err., a row per interval type shown
-            local x0 `coef'
+            local x0 `shown'
             local x1 = el(e(bias), 1, `jb')
             local x2 = el(e(se), 1, `jb')
             local k 2
@@ -8964,12 +8993,11 @@ program define Display_chain
             continue
         }
         Row_lab nml `sub' `nm'
-        di as txt `"{ralign 16:`macval(nml)'} {c |}"' as res _col(`=30 - `cw'') `cf' `coef' _c
+        di as txt `"{ralign 16:`macval(nml)'} {c |}"' as res _col(`=30 - `cw'') `cf' `shown' _c
         if `hasV' {
-            // a std. err. below the threshold is 0: the row shows its coefficient only
+            // Omit inference for a zero or numerically indistinguishable standard error.
             local se = sqrt(`V'[`j', `j'])
-            if `se' < `eps' local se 0
-            if `se' < . & `se' > 0 {
+            if `se' < . & `se' > 0 & `se' >= `eps' {
                 local z = `coef' / `se'
                 if `df' < . local p = 2 * ttail(`df', abs(`z'))
                 else local p = 2 * normal(-abs(`z'))
@@ -9537,10 +9565,10 @@ program define Plot_try
     local 0 `", `macval(0)'"'
     syntax [, SAVing(string asis) NODRAW NAME(string asis) * ]
     if `"`macval(options)'"' == "" exit
-    local G _seldecomp_try
-    capture noisily twoway (scatteri 1 1) (scatteri 2 2), `macval(options)' nodraw name(`G', replace)
+    tempname G
+    capture noisily twoway (scatteri 1 1) (scatteri 2 2), `macval(options)' nodraw name(`G')
     local rc = _rc
-    capture graph drop `G'
+    if !`rc' capture graph drop `G'
     if `rc' {
         di as err "makeplot(twoway()): twoway returned error `rc'"
         exit `rc'
@@ -10999,10 +11027,13 @@ void seldecomp_trim(real colvector w, real colvector w0, real rowvector tb)
 // trimhiabs() above trimloabs() and trimhirel() above trimlorel() are checked when parsed
 real rowvector seldecomp_tclash(real colvector w0, real rowvector tb)
 {
-    real scalar c1, c2
+    real scalar c1, c2, slack
+    // The absolute limit and the base weights are scaled separately. Allow
+    // for roundoff when the two limits coincide, regardless of weight units.
+    slack = 1 + 16 * epsilon(1)
     c1 = c2 = 0
-    if (tb[4] != -1 & tb[1] != -1) c1 = sum(tb[4] :> w0 * tb[1])
-    if (tb[2] != -1 & tb[3] != -1) c2 = sum(w0 * tb[2] :> tb[3])
+    if (tb[4] != -1 & tb[1] != -1) c1 = sum(tb[4] :> (w0 * tb[1]) * slack)
+    if (tb[2] != -1 & tb[3] != -1) c2 = sum(w0 * tb[2] :> tb[3] * slack)
     return((c1, c2))
 }
 
@@ -11020,8 +11051,8 @@ real rowvector seldecomp_tclash(real colvector w0, real rowvector tb)
 // guarantees; convergence measures weight stabilization, not bounded optimality.
 // Then, per margin, the
 // largest reldif() between achieved and target totals; the margins above ctrltol are counted
-// in badcontrols, and the worst level is the last one within epsfloat of the running maximum
-// (the reference's rule); and per bound the weights at it within a relative 1e-6 (the
+// in badcontrols, and the worst level is the last one at the exact maximum
+// discrepancy. Count the weights at each bound within a relative 1e-6 (the
 // reference's counts, on the final weights whatever tfreq). Arguments: wsv the base weights, tousev the
 // raking sample, ctotal the control matrices (colnames = levels, rownames = the level
 // variable), tb the bounds (hirel, lorel, hiabs, loabs; -1 absent), genv an existing double
@@ -11045,7 +11076,7 @@ void seldecomp_rake(string scalar wsv, string scalar tousev, string scalar ctota
     real matrix misses
     pointer(real colvector) rowvector ix, li
     pointer() scalar pb
-    real scalar K, k, l, p, nlev, it, ncyc, conv, obj, badc, bad0, mrdmax, mr, wk, wl, epsf
+    real scalar K, k, l, p, nlev, it, ncyc, conv, obj, badc, bad0, mrdmax, mr, wk, wl
     real scalar brk, badtargets, worst
 
     if (args() < 12) missname = ""
@@ -11139,7 +11170,6 @@ void seldecomp_rake(string scalar wsv, string scalar tousev, string scalar ctota
     badc = bad0 = badtargets = 0
     mrdmax = 0
     wk = wl = .
-    epsf = c("epsfloat")
     p = 0
     for (k = 1; k <= K; k++) {
         rd = J(1, nl[k], .)
@@ -11150,28 +11180,22 @@ void seldecomp_rake(string scalar wsv, string scalar tousev, string scalar ctota
         }
         mr = max(rd)
         badtargets = badtargets + sum(rd :> ctrltol)
+        // Use the same exact maximum for the summary and per-margin diagnostics.
+        worst = 1
+        for (l = 1; l <= nl[k]; l++) {
+            if (rd[l] == mr) worst = l
+            if (tg[p + l] == 0 & rd[l] > ctrltol) bad0++
+        }
         if (mr > ctrltol) {
             badc++
             if (missname != "") {
-                // Exact maximum within this term, last level in an exact tie. Unlike the
-                // historical global worst-label tie rule below, this always names a miss.
-                worst = 1
-                for (l = 1; l <= nl[k]; l++) {
-                    if (rd[l] == mr) worst = l
-                }
                 misses = misses \ (k, lv[p + worst], tg[p + worst], achieved[worst], rd[worst])
             }
         }
-        // a level of target 0 (absent from the Reference Group) whose observations keep weight
-        for (l = 1; l <= nl[k]; l++) {
-            if (tg[p + l] == 0 & rd[l] > ctrltol) bad0++
-        }
-        mrdmax = max((mrdmax, mr))
-        for (l = 1; l <= nl[k]; l++) {
-            if (reldif(rd[l], mrdmax) < epsf) {
-                wk = k
-                wl = lv[p + l]
-            }
+        if (mr >= mrdmax) {
+            mrdmax = mr
+            wk = k
+            wl = lv[p + worst]
         }
         p = p + nl[k]
     }
@@ -11806,10 +11830,9 @@ void seldecomp_failcache(string scalar mode, string scalar kind, string scalar t
 // seldecomp_gencache: the generate() variables made by a full-sample call under a replication
 // prefix, recorded with the cut points (in _seldecomp_cutcache, same passes) under the key in
 // the caller's local cckey, with the estimation sample's signature (seldecomp_gcsig). "check":
-// the local gcok is 1 when every variable in vars was made by an earlier full-sample call of
-// the current pass with the same specification and sample (a later one may then replace them;
-// the prefixes rewrite if/in and the weight as temporary variables between these calls, so
-// the sample is compared, not its text); "put": record the variables in vars
+// gcok marks candidates for read-only reuse. The prefixes rewrite if/in and the weight as
+// temporary variables between calls, so the sample is compared by signature here and verified
+// against the actual raked weights in Estimate. "put" records the variables in vars.
 void seldecomp_gencache(string scalar mode, string scalar vars)
 {
     pointer(transmorphic) scalar p
@@ -11830,6 +11853,8 @@ void seldecomp_gencache(string scalar mode, string scalar vars)
         if (asarray(*p, tab + "phase") == 1) return
         for (i = 1; i <= cols(v); i++) {
             if (!asarray_contains(*p, key + v[i])) return
+            if (_st_varindex(v[i]) == .) return
+            if (st_global(v[i] + "[seldecomp_cmd]") == "") return
             s = asarray(*p, key + v[i])
             if (eltype(s) != "real" | cols(s) != cols(sig)) return
             if (mreldif(s, sig) > 1e-12) return

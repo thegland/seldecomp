@@ -7,7 +7,7 @@ import re
 import numpy as np
 from scipy import stats
 
-from ._stata import fmt_num, fmt_str, fmt_width, invnormal, normal, plural, stata_round
+from ._stata import ROUND_TOL, fmt_num, fmt_str, fmt_width, invnormal, normal, plural, stata_round
 
 NAN = float("nan")
 RULE = "-" * 78
@@ -315,7 +315,7 @@ class _Display:
                 k = pos.get("%s:%s" % (eq, r))
                 if k is not None and not math.isnan(vals[k]):
                     s = max(s, abs(vals[k]))
-        return 1e-13 * s
+        return ROUND_TOL * s
 
     @staticmethod
     def pct(x):
@@ -444,6 +444,10 @@ class _Display:
                 ci["_pct_rows"] = self.es("outcomes").split()
             else:
                 ci["_pct_rows"] = ["r1"]
+        elif self.has("pct_explained_ci"):
+            # An undefined share has no saved draws. Its interval is missing at any level.
+            ci["pct_explained_ci"] = np.full((1, 2), NAN)
+            ci["_pct_rows"] = ["r1"]
         return ci, _g12(level)
 
     # ---- Display_header -----------------------------------------------------------------
@@ -718,14 +722,11 @@ class _Display:
                 self.add(di(("%-17s", self.Eq_lab(eq)), "|" + self.Eq_title(eq)))
                 preveq = eq
             coef = b[j]
-            if abs(coef) < eps:
-                coef = 0.0
-            line = di(ralign(self.Row_lab(eq, nm), 16) + " |", col(30 - cw), (cf, coef))
+            shown = 0.0 if abs(coef) < eps else coef
+            line = di(ralign(self.Row_lab(eq, nm), 16) + " |", col(30 - cw), (cf, shown))
             if hasV:
                 se = math.sqrt(V[j, j]) if V[j, j] >= 0 else NAN
-                if se < eps:
-                    se = 0.0
-                if not math.isnan(se) and se > 0:
+                if se > 0 and se >= eps:
                     z = coef / se
                     if not math.isnan(df):
                         pv = 2 * float(stats.t.sf(abs(z), df))
@@ -1413,17 +1414,14 @@ class _Display:
                 preveq = sub
             j = pos[fn]
             coef = b[j]
-            if abs(coef) < eps:
-                coef = 0.0
             if bootci:
                 self.boot_rows(self.Row_lab(sub, nm), coef, bias[jb], se_bs[jb], jb, ci, citypes, cw, cf, eps)
                 continue
-            line = di(ralign(self.Row_lab(sub, nm), 16) + " |", col(30 - cw), (cf, coef))
+            shown = 0.0 if abs(coef) < eps else coef
+            line = di(ralign(self.Row_lab(sub, nm), 16) + " |", col(30 - cw), (cf, shown))
             if hasV:
                 se = math.sqrt(V[j, j]) if V[j, j] >= 0 else NAN
-                if se < eps:
-                    se = 0.0
-                if not math.isnan(se) and se > 0:
+                if se > 0 and se >= eps:
                     z = coef / se
                     if not math.isnan(df):
                         pv = 2 * float(stats.t.sf(abs(z), df))

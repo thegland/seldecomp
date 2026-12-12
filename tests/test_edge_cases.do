@@ -8,7 +8,8 @@
 * estat bootstrap after a replay at a level such as 99.9, a constant raking variable with
 * insupport, a number typed with a plus sign, the one observation with zero weight
 * (section 11); a constant raking variable with a support failure, a number of quantile
-* groups typed with a plus sign (section 12).
+* groups typed with a plus sign (section 12), tight tolerances and plot option
+* checks (section 13).
 * The staged runs use sequentially fixothermargins.
 *
 * Run from the tests directory:   . do test_edge_cases.do
@@ -578,6 +579,31 @@ assert mreldif(e(b), `b2') == 0
 assert "`e(cutq)'" == "4"
 rv_has "x3: 4 quantile bins"
 rv_has "+4" 0
+
+* 13. At tight tolerances an exactly met target must not hide the only miss.
+clear
+set obs 200
+gen byte g = _n > 100
+gen byte x = mod(_n,10) < (6-g)
+gen byte z = inlist(mod(_n,10),2,3,4,5,6)
+gen double y = _n
+rv_log "seldecomp y x z, by(g) ctrltolerance(1e-12)"
+assert r(rc) == 430
+rv_has "worst: x ="
+quietly seldecomp y x z, by(g) ctrltolerance(1e-12) force
+assert e(badcontrols) == 1
+assert "`e(worstvar)'" == "x" & "`e(raking_miss1_var)'" == "x"
+
+* Validating twoway options must leave existing named graphs alone.
+capture graph describe _seldecomp_try
+local created = (_rc != 0)
+if `created' quietly twoway scatter y x, nodraw name(_seldecomp_try)
+tempname outgraph
+quietly seldecomp y x z, by(g) sequentially ///
+    makeplot(stages, twoway(title("Check") nodraw name(`outgraph')))
+quietly graph describe _seldecomp_try
+graph drop `outgraph'
+if `created' graph drop _seldecomp_try
 
 capture mata: mata drop _rv_txt _rv_lines
 di as res _n "PASSED: test_edge_cases.do"
